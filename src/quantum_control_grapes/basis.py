@@ -1,0 +1,57 @@
+"""Basis transformations and bipartitions for quantum states."""
+
+from __future__ import annotations
+
+import jax.numpy as jnp
+from jax import Array
+
+
+def reduced_to_full_state(
+    reduced_state: Array,
+    heads: Array,
+    head_of_x: Array,
+    orbit_size_by_head: Array,
+) -> Array:
+    """Expand a trivial-sector orbit-basis state into the full basis."""
+    full_basis_size = head_of_x.shape[0]
+    head_to_index = -jnp.ones((full_basis_size,), dtype=jnp.int32)
+    head_to_index = head_to_index.at[heads].set(
+        jnp.arange(heads.shape[0], dtype=jnp.int32)
+    )
+
+    reduced_indices = head_to_index[head_of_x]
+    orbit_sizes = orbit_size_by_head[head_of_x].astype(jnp.float32)
+    return reduced_state[reduced_indices] / jnp.sqrt(orbit_sizes)
+
+
+def schmidt_matrix(psi_full: Array, n_sites: int, a_sites: tuple[int, ...]) -> Array:
+    """Return the Schmidt matrix for a selected subsystem.
+
+    Site ``i`` corresponds to bit ``i`` in the computational-basis integer.
+    The axis reversal below preserves that little-endian site convention.
+    """
+    psi_full = psi_full / jnp.linalg.norm(psi_full)
+
+    a_sites = tuple(int(site) for site in a_sites)
+    b_sites = tuple(site for site in range(n_sites) if site not in a_sites)
+
+    order = a_sites + b_sites
+    permuted_axes = tuple(n_sites - 1 - site for site in order)
+
+    n_a = len(a_sites)
+    n_b = n_sites - n_a
+
+    psi_tensor = psi_full.reshape((2,) * n_sites)
+    psi_permuted = jnp.transpose(psi_tensor, axes=permuted_axes)
+    return psi_permuted.reshape((1 << n_a, 1 << n_b))
+
+
+def random_normalized_state(key: Array, dimension: int) -> Array:
+    """Generate a normalized complex random state."""
+    import jax
+
+    key_re, key_im = jax.random.split(key)
+    re = jax.random.normal(key_re, (dimension,)) / jnp.sqrt(2.0)
+    im = jax.random.normal(key_im, (dimension,)) / jnp.sqrt(2.0)
+    state = re + 1j * im
+    return state / jnp.linalg.norm(state)

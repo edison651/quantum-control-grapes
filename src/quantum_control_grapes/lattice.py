@@ -201,3 +201,51 @@ def coords_to_networkx_graph(
     graph.add_edges_from(edges)
 
     return graph
+
+
+def ring(n_sites: int, nn_distance: float = 1.0) -> Array:
+    """Generate coordinates for a regular ring.
+
+    The nearest-neighbor distance is ``nn_distance``. The first site lies on
+    the positive y-axis, matching the convention in the original module.
+    """
+    if n_sites <= 2:
+        raise ValueError("n_sites must be greater than 2 for a ring.")
+
+    radius = nn_distance * 0.5 / jnp.sin(jnp.pi / n_sites)
+    site_indices = jnp.arange(n_sites)
+    x = radius * jnp.sin(2.0 * jnp.pi * site_indices / n_sites)
+    y = radius * jnp.cos(2.0 * jnp.pi * site_indices / n_sites)
+    return jnp.stack([x, y], axis=1)
+
+
+def ready_to_use_lattices(
+    atom_distance: float,
+    geometry: str,
+    lx: int | None = None,
+    ly: int | None = None,
+    n_sites: int | None = None,
+) -> Array:
+    """Construct common lattice geometries used by the GRAPE examples.
+
+    This is setup code and is not intended to be used inside ``jax.jit``.
+    """
+    if geometry == "ring":
+        if n_sites is None:
+            raise ValueError("For geometry='ring', n_sites must be provided.")
+        return ring(n_sites, atom_distance)
+
+    if geometry in ("square", "triangular"):
+        if lx is None or ly is None:
+            raise ValueError(f"For geometry={geometry!r}, lx and ly must be provided.")
+
+        angle = jnp.pi / 2 if geometry == "square" else jnp.pi / 3
+
+        a1 = atom_distance * np.array([1, 0])
+        a2 = atom_distance * np.array([jnp.cos(angle), jnp.sin(angle)])
+        basis = np.array([[0, 0]])
+
+        # Preserve the original module's primitive-vector ordering.
+        return lattice_coords_2d(a2, a1, basis, int(lx), int(ly))
+
+    raise ValueError(f"Unknown geometry: {geometry}")

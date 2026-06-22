@@ -1,0 +1,31 @@
+import jax.numpy as jnp
+
+from quantum_control_grapes.basis import reduced_to_full_state, schmidt_matrix
+
+
+def test_reduced_to_full_state_preserves_norm_for_swap_orbit_basis():
+    heads = jnp.array([0b00, 0b01, 0b11], dtype=jnp.uint32)
+    head_of_x = jnp.array([0b00, 0b01, 0b01, 0b11], dtype=jnp.uint32)
+    orbit_size_by_head = jnp.array([1, 2, 0, 1], dtype=jnp.int32)
+    reduced_state = jnp.array([0.0, 1.0, 0.0], dtype=jnp.complex64)
+
+    psi_full = reduced_to_full_state(
+        reduced_state,
+        heads,
+        head_of_x,
+        orbit_size_by_head,
+    )
+
+    expected = jnp.array([0.0, 1 / jnp.sqrt(2.0), 1 / jnp.sqrt(2.0), 0.0])
+
+    assert jnp.allclose(jnp.linalg.norm(psi_full), 1.0)
+    assert jnp.allclose(psi_full.real, expected)
+
+
+def test_schmidt_matrix_little_endian_bell_state():
+    psi_full = jnp.array([1.0, 0.0, 0.0, 1.0], dtype=jnp.complex64) / jnp.sqrt(2.0)
+
+    matrix = schmidt_matrix(psi_full, n_sites=2, a_sites=(0,))
+    weights = jnp.linalg.svd(matrix, compute_uv=False) ** 2
+
+    assert jnp.allclose(jnp.sort(weights), jnp.array([0.5, 0.5]))
