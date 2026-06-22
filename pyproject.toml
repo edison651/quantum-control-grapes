@@ -1,0 +1,29 @@
+[project]
+name = "quantum-control-grapes"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "dynamiqs>=0.3.4",
+    "jax>=0.6.2",
+    "matplotlib>=3.11.0",
+    "networkx>=3.6.1",
+    "numpy>=2.4.6",
+    "optax>=0.2.8",
+    "scipy>=1.17.1",
+    "tqdm>=4.68.3",
+]
+
+[project.scripts]
+quantum-control-grapes = "quantum_control_grapes:main"
+
+[build-system]
+requires = ["uv_build>=0.11.19,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.15.18",
+]
