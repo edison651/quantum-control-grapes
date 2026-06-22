@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 from jax import Array
+import networkx as nx
+import numpy as np
 
 
 def lattice_coords_2d(
@@ -12,7 +14,7 @@ def lattice_coords_2d(
     basis: Array,
     l1: int,
     l2: int,
-    dtype=jnp.float32,
+    dtype=None,
 ) -> Array:
     """Construct coordinates for a 2D Bravais lattice with a basis.
 
@@ -50,9 +52,14 @@ def lattice_coords_2d(
     if l1 <= 0 or l2 <= 0:
         raise ValueError("l1 and l2 must be positive integers.")
 
-    a1 = jnp.asarray(a1, dtype=dtype)
-    a2 = jnp.asarray(a2, dtype=dtype)
-    basis = jnp.asarray(basis, dtype=dtype)
+    a1 = jnp.asarray(a1)
+    a2 = jnp.asarray(a2)
+    basis = jnp.asarray(basis)
+
+    if dtype is not None:
+        a1 = a1.astype(dtype)
+        a2 = a2.astype(dtype)
+        basis = basis.astype(dtype)
 
     if a1.shape != (2,):
         raise ValueError(f"a1 must have shape (2,), got {a1.shape}.")
@@ -73,3 +80,124 @@ def lattice_coords_2d(
         2,
     )
     return coords
+
+
+def edges_by_distance(
+    coords: Array,
+    neigh: int = 1,
+    tol: float = 1e-3,
+    dtype=None,
+) -> tuple[Array, Array]:
+    """Return undirected edges selected by distance shell.
+
+    The function returns all pairs ``(u, v)`` with ``u < v`` such that
+
+        |r_uv - r_target| <= tol,
+
+    where ``r_target`` is selected from the sorted distances between site 0
+    and all other sites. With the current convention, ``neigh=1`` corresponds
+    to the nearest-neighbor distance from site 0.
+
+    Parameters
+    ----------
+    coords:
+        Site coordinates with shape ``(n_sites, dim)``.
+    neigh:
+        Neighbor-shell index in the sorted distance list from site 0.
+        The value ``neigh=1`` selects the first nonzero distance.
+    tol:
+        Absolute distance tolerance.
+    dtype:
+        Optional dtype used internally. If ``None``, the dtype of ``coords`` is
+        preserved.
+
+    Returns
+    -------
+    u, v:
+        Integer arrays defining undirected edges ``(u[k], v[k])`` with
+        ``u[k] < v[k]``.
+    """
+    coords = jnp.asarray(coords)
+    if dtype is not None:
+        coords = coords.astype(dtype)
+
+    if coords.ndim != 2:
+        raise ValueError(f"coords must have shape (n_sites, dim), got {coords.shape}.")
+    if neigh <= 0:
+        raise ValueError("neigh must be positive. Use neigh=1 for nearest neighbors.")
+    if tol <= 0:
+        raise ValueError("tol must be positive.")
+
+    n_sites = coords.shape[0]
+
+    displacements = coords[:, None, :] - coords[None, :, :]
+    distances = jnp.linalg.norm(displacements, axis=-1)
+
+    upper_mask = jnp.triu(jnp.ones((n_sites, n_sites), dtype=bool), k=1)
+
+    r_target = jnp.sort(distances[0, :])[neigh]
+
+    edge_mask = upper_mask & (jnp.abs(distances - r_target) <= tol)
+
+    u, v = jnp.where(edge_mask)
+
+    return u.astype(jnp.int32), v.astype(jnp.int32)
+
+
+def coords_to_networkx_graph(
+    coords: Array,
+    neigh: int = 1,
+    tol: float = 1e-3,
+) -> nx.Graph:
+    """Build a NetworkX graph from lattice coordinates.
+
+    Nodes are labeled by integer site indices. Each node has a ``"pos"``
+    attribute storing its 2D position as ``(x, y)``. Edges are selected by
+    distance shell using :func:`edges_by_distance`.
+
+    Parameters
+    ----------
+    coords:
+        Site coordinates with shape ``(n_sites, 2)``.
+    neigh:
+        Neighbor-shell index passed to ``edges_by_distance``.
+    tol:
+        Distance tolerance passed to ``edges_by_distance``.
+
+    Returns
+    -------
+    graph:
+        Undirected NetworkX graph with node positions and distance-selected edges.
+    """
+    # Convert coordinates to a NumPy array because NetworkX is not a JAX library.
+    coords_np = np.asarray(coords)
+
+    # Check that the input has the expected 2D coordinate shape.
+    if coords_np.ndim != 2 or coords_np.shape[1] != 2:
+        raise ValueError(f"coords must have shape (n_sites, 2), got {coords_np.shape}.")
+
+    # Number of lattice sites.
+    n_sites = coords_np.shape[0]
+
+    # Compute the selected graph edges using the JAX distance-based function.
+    u, v = edges_by_distance(coords, neigh=neigh, tol=tol)
+
+    # Convert JAX arrays to ordinary Python integer pairs.
+    edges = list(zip(map(int, u), map(int, v)))
+
+    # Create an empty undirected graph.
+    graph = nx.Graph()
+
+    # Add one node per lattice site.
+    graph.add_nodes_from(range(n_sites))
+
+    # Store the 2D position of each site as a NetworkX node attribute.
+    positions = {
+        i: (float(coords_np[i, 0]), float(coords_np[i, 1])) for i in range(n_sites)
+    }
+    nx.set_node_attributes(graph, positions, "pos")
+
+    # Add the distance-selected undirected edges.
+    graph.add_edges_from(edges)
+
+    return graph
