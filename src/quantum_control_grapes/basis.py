@@ -2,8 +2,40 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import jax.numpy as jnp
 from jax import Array
+
+
+@dataclass(frozen=True)
+class TrivialOrbitBasis:
+    """Trivial symmetry-sector orbit basis data."""
+
+    heads: Array
+    head_of_x: Array
+    orbit_size_by_head: Array
+    sizes: Array
+    denom: Array
+
+    @property
+    def size(self) -> int:
+        """Number of trivial-sector orbit-basis states."""
+        return int(self.heads.shape[0])
+
+    @property
+    def full_size(self) -> int:
+        """Number of full computational-basis states."""
+        return int(self.head_of_x.shape[0])
+
+    def project_reduced_to_full(self, reduced_state: Array) -> Array:
+        """Expand a trivial-sector orbit-basis state into the full basis."""
+        return reduced_to_full_state(
+            reduced_state,
+            self.heads,
+            self.head_of_x,
+            self.orbit_size_by_head,
+        )
 
 
 def reduced_to_full_state(

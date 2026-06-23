@@ -10,10 +10,10 @@ from jax import Array
 
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
-
+from quantum_control_grapes.operators import ReducedOperators
 from quantum_control_grapes.plotting import plot_lattice
 
-from quantum_control_grapes.basis import reduced_to_full_state
+from quantum_control_grapes.basis import TrivialOrbitBasis
 from quantum_control_grapes.lattice import (
     coords_to_networkx_graph,
     edges_by_distance as lattice_edges_by_distance,
@@ -24,8 +24,6 @@ from quantum_control_grapes.symmetries import (
     build_trivial_orbit_basis,
     graph_automorphisms,
 )
-
-TrivialOrbitBasis = tuple[Array, Array, Array, Array, Array]
 
 
 @dataclass(frozen=True)
@@ -144,28 +142,16 @@ class AtomArray2D:
         self, neigh: int = 1, tol: float = 1e-3
     ) -> TrivialOrbitBasis:
         """Build the trivial symmetry-sector orbit basis."""
-        return build_trivial_orbit_basis(
+        heads, head_of_x, orbit_size_by_head, sizes, denom = build_trivial_orbit_basis(
             self.automorphisms(neigh=neigh, tol=tol),
             self.n_sites,
         )
-
-    def project_reduced_to_full(
-        self,
-        reduced_state: Array,
-        orbit_basis: TrivialOrbitBasis | None = None,
-        neigh: int = 1,
-        tol: float = 1e-3,
-    ) -> Array:
-        """Expand a reduced orbit-basis state into the full Hilbert space."""
-        if orbit_basis is None:
-            orbit_basis = self.trivial_orbit_basis(neigh=neigh, tol=tol)
-
-        heads, head_of_x, orbit_size_by_head, _, _ = orbit_basis
-        return reduced_to_full_state(
-            reduced_state,
-            heads,
-            head_of_x,
-            orbit_size_by_head,
+        return TrivialOrbitBasis(
+            heads=heads,
+            head_of_x=head_of_x,
+            orbit_size_by_head=orbit_size_by_head,
+            sizes=sizes,
+            denom=denom,
         )
 
     def plot(
@@ -199,5 +185,13 @@ class AtomArray2D:
         tol: float = 1e-3,
     ) -> int:
         """Size of the trivial symmetry-reduced Hilbert space."""
-        heads, *_ = self.trivial_orbit_basis(neigh=neigh, tol=tol)
-        return int(heads.shape[0])
+        return self.trivial_orbit_basis(neigh=neigh, tol=tol).size
+
+    def reduced_operators(
+        self,
+        neigh: int = 1,
+        tol: float = 1e-3,
+    ) -> ReducedOperators:
+        """Build collective operators in the trivial symmetry-reduced basis."""
+        basis = self.trivial_orbit_basis(neigh=neigh, tol=tol)
+        return ReducedOperators.from_basis(basis, n_sites=self.n_sites)

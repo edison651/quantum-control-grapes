@@ -5,6 +5,8 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 from jax import Array
+from quantum_control_grapes.basis import TrivialOrbitBasis
+from dataclasses import dataclass
 
 
 def single_site_action(
@@ -135,3 +137,65 @@ def variance(operator_matrix: Array, states_t: Array) -> Array:
         jnp.einsum("bij,bij->b", jnp.conjugate(operated), operated)
         - jnp.einsum("bij,bij->b", jnp.conjugate(states_t), operated) ** 2
     )
+
+
+@dataclass(frozen=True)
+class ReducedOperators:
+    """Collective operators represented in the trivial orbit basis."""
+
+    x: Array
+    y: Array
+    z: Array
+    number: Array
+
+    @property
+    def dim(self) -> int:
+        """Hilbert-space dimension of the reduced representation."""
+        return int(self.x.shape[0])
+
+    def as_dict(self) -> dict[str, Array]:
+        """Return operators using the old-module naming convention."""
+        return {
+            "X": self.x,
+            "Y": self.y,
+            "Z": self.z,
+            "n": self.number,
+        }
+
+    @classmethod
+    def from_basis(
+        cls,
+        basis: TrivialOrbitBasis,
+        n_sites: int,
+    ) -> "ReducedOperators":
+        """Construct collective operators in a trivial orbit basis."""
+        return cls(
+            x=collective_operator(
+                n_sites,
+                "X",
+                basis.heads,
+                basis.head_of_x,
+                basis.denom,
+            ),
+            y=collective_operator(
+                n_sites,
+                "Y",
+                basis.heads,
+                basis.head_of_x,
+                basis.denom,
+            ),
+            z=collective_operator(
+                n_sites,
+                "Z",
+                basis.heads,
+                basis.head_of_x,
+                basis.denom,
+            ),
+            number=collective_operator(
+                n_sites,
+                "n",
+                basis.heads,
+                basis.head_of_x,
+                basis.denom,
+            ),
+        )

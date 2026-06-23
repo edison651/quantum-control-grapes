@@ -1,7 +1,7 @@
 import pytest
 import jax.numpy as jnp
 
-from quantum_control_grapes import AtomArray2D
+from quantum_control_grapes import AtomArray2D, TrivialOrbitBasis, ReducedOperators
 
 
 def test_atom_array_validates_coordinate_shape():
@@ -32,15 +32,26 @@ def test_automorphisms_and_trivial_orbit_basis_wrap_existing_functions():
     array = AtomArray2D.square(2, 2)
 
     permutations = array.automorphisms()
-    heads, head_of_x, orbit_size_by_head, sizes_heads, denom = (
-        array.trivial_orbit_basis()
-    )
+    orbit_basis = array.trivial_orbit_basis()
 
     assert permutations.shape == (8, 4)
-    assert heads.shape == sizes_heads.shape
-    assert head_of_x.shape == (1 << array.n_sites,)
-    assert orbit_size_by_head.shape == (1 << array.n_sites,)
-    assert denom.shape == (heads.shape[0], heads.shape[0])
+    assert isinstance(orbit_basis, TrivialOrbitBasis)
+    assert orbit_basis.heads.shape == orbit_basis.sizes.shape
+    assert orbit_basis.head_of_x.shape == (1 << array.n_sites,)
+    assert orbit_basis.orbit_size_by_head.shape == (1 << array.n_sites,)
+    assert orbit_basis.denom.shape == (
+        orbit_basis.heads.shape[0],
+        orbit_basis.heads.shape[0],
+    )
+
+
+def test_two_site_ring_trivial_orbit_basis_sizes():
+    array = AtomArray2D.from_coords(jnp.array([[0.0, 0.0], [1.0, 0.0]]))
+    orbit_basis = array.trivial_orbit_basis()
+
+    assert isinstance(orbit_basis, TrivialOrbitBasis)
+    assert orbit_basis.full_size == 4
+    assert orbit_basis.size == 3
 
 
 def test_project_reduced_to_full_uses_existing_basis_expansion():
@@ -48,7 +59,7 @@ def test_project_reduced_to_full_uses_existing_basis_expansion():
     orbit_basis = array.trivial_orbit_basis()
     reduced_state = jnp.array([0.0, 1.0, 0.0], dtype=jnp.complex64)
 
-    full_state = array.project_reduced_to_full(reduced_state, orbit_basis=orbit_basis)
+    full_state = orbit_basis.project_reduced_to_full(reduced_state)
 
     expected = jnp.array([0.0, 1 / jnp.sqrt(2.0), 1 / jnp.sqrt(2.0), 0.0])
     assert jnp.allclose(jnp.linalg.norm(full_state), 1.0)
@@ -76,3 +87,28 @@ def test_ring_reduced_hilbert_space_size_is_smaller_than_full_size():
 
     assert reduced_size <= array.hilbert_space_size
     assert reduced_size > 0
+
+
+def test_reduced_operators_two_site_ring_shapes():
+    array = AtomArray2D.ring(n_sites=3, nn_distance=1.0)
+    basis = array.trivial_orbit_basis()
+
+    ops = ReducedOperators.from_basis(basis, n_sites=array.n_sites)
+
+    assert ops.dim == 4
+    assert ops.x.shape == (4, 4)
+    assert ops.y.shape == (4, 4)
+    assert ops.z.shape == (4, 4)
+    assert ops.number.shape == (4, 4)
+
+
+def test_reduced_operators_are_hermitian():
+    array = AtomArray2D.ring(n_sites=3, nn_distance=1.0)
+    basis = array.trivial_orbit_basis()
+
+    ops = ReducedOperators.from_basis(basis, n_sites=array.n_sites)
+
+    assert jnp.allclose(ops.x, ops.x.conj().T)
+    assert jnp.allclose(ops.y, ops.y.conj().T)
+    assert jnp.allclose(ops.z, ops.z.conj().T)
+    assert jnp.allclose(ops.number, ops.number.conj().T)
