@@ -1,0 +1,78 @@
+import pytest
+import jax.numpy as jnp
+
+from quantum_control_grapes import AtomArray2D
+
+
+def test_atom_array_validates_coordinate_shape():
+    with pytest.raises(ValueError, match="coords must have shape"):
+        AtomArray2D.from_coords(jnp.array([0.0, 1.0]))
+
+
+def test_square_constructor_and_edges_match_existing_lattice_convention():
+    array = AtomArray2D.square(2, 2)
+
+    expected = jnp.array(
+        [
+            [0.0, 0.0],
+            [1.0, 0.0],
+            [0.0, 1.0],
+            [1.0, 1.0],
+        ],
+    )
+    u, v = array.edges_by_distance()
+    edges = set(zip(map(int, u), map(int, v)))
+
+    assert array.n_sites == 4
+    assert jnp.allclose(array.coords, expected)
+    assert edges == {(0, 1), (0, 2), (1, 3), (2, 3)}
+
+
+def test_automorphisms_and_trivial_orbit_basis_wrap_existing_functions():
+    array = AtomArray2D.square(2, 2)
+
+    permutations = array.automorphisms()
+    heads, head_of_x, orbit_size_by_head, sizes_heads, denom = (
+        array.trivial_orbit_basis()
+    )
+
+    assert permutations.shape == (8, 4)
+    assert heads.shape == sizes_heads.shape
+    assert head_of_x.shape == (1 << array.n_sites,)
+    assert orbit_size_by_head.shape == (1 << array.n_sites,)
+    assert denom.shape == (heads.shape[0], heads.shape[0])
+
+
+def test_project_reduced_to_full_uses_existing_basis_expansion():
+    array = AtomArray2D.from_coords(jnp.array([[0.0, 0.0], [1.0, 0.0]]))
+    orbit_basis = array.trivial_orbit_basis()
+    reduced_state = jnp.array([0.0, 1.0, 0.0], dtype=jnp.complex64)
+
+    full_state = array.project_reduced_to_full(reduced_state, orbit_basis=orbit_basis)
+
+    expected = jnp.array([0.0, 1 / jnp.sqrt(2.0), 1 / jnp.sqrt(2.0), 0.0])
+    assert jnp.allclose(jnp.linalg.norm(full_state), 1.0)
+    assert jnp.allclose(full_state.real, expected)
+
+
+def test_atom_array_ring_has_correct_nearest_neighbor_distance():
+    nn_distance = 1.0
+    array = AtomArray2D.ring(n_sites=8, nn_distance=nn_distance)
+
+    coords = array.coords
+
+    distances = jnp.linalg.norm(
+        jnp.roll(coords, shift=-1, axis=0) - coords,
+        axis=1,
+    )
+
+    assert jnp.allclose(distances, nn_distance)
+
+
+def test_ring_reduced_hilbert_space_size_is_smaller_than_full_size():
+    array = AtomArray2D.ring(n_sites=4, nn_distance=1.0)
+
+    reduced_size = array.reduced_hilbert_space_size()
+
+    assert reduced_size <= array.hilbert_space_size
+    assert reduced_size > 0

@@ -6,6 +6,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 from jax import Array
+from matplotlib.axes import Axes
 
 CMAP = plt.cm.Spectral
 
@@ -60,5 +61,81 @@ def plot_pulses(
             functions=(lambda x: x * energy_scale, lambda y: y / energy_scale),
         )
         secax_y.set_ylabel(r"rad/$\mu s$")
+
+    return fig, ax
+
+
+def plot_lattice(
+    coords: Array,
+    sites_a: Array | None = None,
+    ax: Axes | None = None,
+    show: bool = True,
+) -> tuple[plt.Figure, Axes]:
+    """Plot a two-dimensional atom array.
+
+    Parameters
+    ----------
+    coords:
+        Atom coordinates with shape ``(n_sites, 2)``.
+    sites_a:
+        Optional indices of sites to highlight, for example one side of a
+        bipartition. These sites are shown in red.
+    ax:
+        Optional Matplotlib axis. If ``None``, a new figure and axis are created.
+    show:
+        Whether to call ``plt.show()``.
+
+    Returns
+    -------
+    fig, ax:
+        Matplotlib figure and axis containing the plot.
+    """
+    coords_np = np.asarray(coords)
+
+    if coords_np.ndim != 2 or coords_np.shape[1] != 2:
+        raise ValueError(f"coords must have shape (n_sites, 2), got {coords_np.shape}.")
+
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(3, 3))
+    else:
+        fig = ax.figure
+
+    x = coords_np[:, 0]
+    y = coords_np[:, 1]
+
+    colors = np.full(len(coords_np), "C0", dtype=object)
+
+    if sites_a is not None:
+        sites_a = np.asarray(sites_a, dtype=int)
+        colors[sites_a] = "red"
+
+    ax.scatter(
+        x,
+        y,
+        s=250,
+        c=colors,
+        edgecolors="black",
+        zorder=1,
+    )
+
+    for site, (xi, yi) in enumerate(coords_np):
+        ax.text(
+            xi,
+            yi,
+            str(site),
+            fontsize=10,
+            ha="center",
+            va="center",
+            color="white",
+            zorder=2,
+        )
+
+    ax.set_aspect("equal")
+    ax.set_xticks([])
+    ax.set_yticks([])
+
+    if show:
+        fig.tight_layout()
+        plt.show()
 
     return fig, ax
