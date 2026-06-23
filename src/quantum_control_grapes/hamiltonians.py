@@ -1,7 +1,9 @@
 """Hamiltonian construction helpers."""
 
 from __future__ import annotations
-
+from quantum_control_grapes import ReducedOperators
+from quantum_control_grapes import TrivialOrbitBasis
+from quantum_control_grapes.operators import two_site_operator
 import jax.numpy as jnp
 from jax import Array
 
@@ -59,3 +61,57 @@ def rydberg_energy_scale(coords: Array, c6: float) -> Array:
     """Return ``c6 / r_min**6`` using the original unit convention."""
     atom_distance = nearest_distance_from_site_zero(coords)
     return c6 / atom_distance**6
+
+
+def driven_rydberg_hamiltonian(
+    interaction: Array,
+    operators: ReducedOperators,
+    omega: float | Array,
+    delta: float | Array,
+) -> Array:
+    """Return the reduced driven Rydberg Hamiltonian.
+
+    The convention is
+
+        H = H_int - Delta * N + (Omega / 2) * X,
+
+    where ``N`` is the collective occupation operator stored as
+    ``operators.number``.
+    """
+    return interaction - delta * operators.number + 0.5 * omega * operators.x
+
+
+
+def transverse_field_ising_hamiltonian(
+    basis: TrivialOrbitBasis,
+    operators: ReducedOperators,
+    edges: tuple[Array, Array],
+    n_sites: int,
+    coupling: float | Array = 1.0,
+    transverse_field: float | Array = 1.0,
+) -> Array:
+    """Return the transverse-field Ising Hamiltonian in the reduced basis.
+
+    The convention is
+
+        H = -J sum_<i,j> Z_i Z_j - h sum_i X_i,
+
+    where ``edges`` defines the interacting pairs ``<i,j>``.
+    """
+    u, v = edges
+
+    interaction = jnp.zeros((basis.size, basis.size), dtype=jnp.complex64)
+
+    for site_i, site_j in zip(map(int, u), map(int, v), strict=False):
+        interaction += two_site_operator(
+            site_i=site_i,
+            operator_i="Z",
+            site_j=site_j,
+            operator_j="Z",
+            heads=basis.heads,
+            head_of_x=basis.head_of_x,
+            denom=basis.denom,
+            n_sites=n_sites,
+        )
+
+    return -coupling * interaction - transverse_field * operators.x
