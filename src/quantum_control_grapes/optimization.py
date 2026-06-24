@@ -5,19 +5,16 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 import optax
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from jax import Array
+from tqdm.auto import tqdm
 
 from quantum_control_grapes.dynamics import evolve_state
-from collections.abc import Callable
-from dataclasses import dataclass
-from tqdm.auto import tqdm
+
 Params = dict[str, Array]
-CostFn = Callable[[Params], Array]
+StateCostFn = Callable[[Array], Array]
 Regularizer = Callable[[Params], Array]
-
-
-
-
 
 
 def edi_optimizer(
@@ -56,10 +53,10 @@ def edi_optimizer(
     )
 
 
-def make_train_step(
-    cost_fn: CostFn,
-    optimizer: optax.GradientTransformation
-):
+def make_train_step(cost_fn: Callable[[Params], tuple[Array, object]], optimizer):
+    """Create a jitted Optax step for a cost function returning ``(loss, aux)``."""
+    optimizer = optax.with_extra_args_support(optimizer)
+
     @jax.jit
     def train_step(params, opt_state):
         (loss, aux), grads = jax.value_and_grad(cost_fn, has_aux=True)(params)
@@ -68,6 +65,7 @@ def make_train_step(
         return params, opt_state, loss, aux
 
     return train_step
+
 
 @dataclass(frozen=True)
 class OptimizationResult:
@@ -99,7 +97,7 @@ class QuantumOptimizer:
 
     def make_train_step(self, problem: GRAPEProblem):
         """Create a jitted training step for a fixed GRAPE problem."""
-        optimizer = self.optimizer
+        optimizer = optax.with_extra_args_support(self.optimizer)
 
         def loss_with_aux(params: Params):
             return problem.cost_with_aux(params)
@@ -133,7 +131,7 @@ class QuantumOptimizer:
         train_step = self.make_train_step(problem)
 
         params = params0
-        opt_state = self.optimizer.init(params)
+        opt_state = optax.with_extra_args_support(self.optimizer).init(params)
 
         losses = []
         physical_losses = []
@@ -184,19 +182,34 @@ class QuantumOptimizer:
             best_loss=best_loss,
             best_physical_loss=best_physical_loss,
         )
-    
+
 
 @dataclass(frozen=True)
 class GRAPEProblem:
-    """Fixed data defining a GRAPE optimization problem."""
+    """Fixed data defining a GRAPE optimization problem.
+
+    Parameters
+    ----------
+    drift:
+        Interaction Hamiltonian ``H_interaction``.
+    controls:
+        Sequence with ``controls[0] = X`` and ``controls[1] = N``.
+    initial_state:
+        State evolved from the piecewise-constant pulse parameters.
+    cost_fn:
+        Function mapping ``final_state`` to a scalar physical cost.
+    regularizers:
+        Optional functions mapping ``params`` to scalar regularization costs.
+    """
 
     drift: Array
-    controls: dict[str, Array]
+    controls: Sequence[Array]
     initial_state: Array
-    cost_fn: CostFn
+    cost_fn: StateCostFn
     regularizers: tuple[Regularizer, ...] = ()
 
     def evolve(self, params: dict[str, Array]) -> Array:
+        """Return the final state after GRAPE pulse evolution."""
         return evolve_state(
             state=self.initial_state,
             h_interaction=self.drift,
@@ -205,9 +218,10 @@ class GRAPEProblem:
         )
 
     def physical_cost(self, params: dict[str, Array]) -> Array:
+        """Return ``cost_fn(final_state)``."""
         final_state = self.evolve(params)
-        return self.cost_fn(final_state)    
-    
+        return self.cost_fn(final_state)
+
     def regularization_cost(self, params: Params) -> Array:
         """Return the total regularization cost."""
         total = jnp.array(0.0)
@@ -216,10 +230,11 @@ class GRAPEProblem:
             total = total + regularizer(params)
 
         return total
-    
+
     def cost(self, params: dict[str, Array]) -> Array:
+        """Return physical cost plus regularization cost."""
         return self.physical_cost(params) + self.regularization_cost(params)
-    
+
     def cost_with_aux(self, params: Params) -> tuple[Array, tuple[Array, Array]]:
         """Return total cost and auxiliary cost components.
 

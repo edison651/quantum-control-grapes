@@ -3,7 +3,7 @@ import jax.numpy as jnp
 
 from quantum_control_grapes.dynamics import evolve_state
 from quantum_control_grapes.diagnostics import entanglement_spectrum, log_infidelity
-from quantum_control_grapes.pulses import penalties, random_pulse_params
+from quantum_control_grapes.pulses import pulse_penalties, random_pulse_params
 
 
 def test_evolve_state_preserves_norm_for_hermitian_hamiltonian():
@@ -52,7 +52,7 @@ def test_random_pulse_params_shapes_and_penalties_are_finite():
         divisions=2,
     )
 
-    values = penalties(params, jnp.array([3.0, 2.0, 1.0]))
+    values = pulse_penalties(params, jnp.array([3.0, 2.0, 1.0]))
 
     assert params["delta"].shape == (4,)
     assert params["sqrt_omega"].shape == (4,)

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
-from jax import Array
-from dataclasses import dataclass
-from quantum_control_grapes.plotting import plot_pulses
 import matplotlib.pyplot as plt
+from dataclasses import dataclass
+from jax import Array
+
+from quantum_control_grapes.plotting import plot_pulses
+
 
 def random_pulse_params(
     key: Array,
@@ -20,7 +22,13 @@ def random_pulse_params(
     frac_max_duration: float = 0.6,
     frac_amp: float = 1.0,
 ) -> dict[str, Array]:
-    """Generate random pulse parameters with the old square-root parameterization."""
+    """Generate random dimensionless pulse parameters.
+
+    The returned dictionary uses the package control convention:
+    ``tau = params["sqrt_time"] ** 2``, ``delta = params["delta"]``, and
+    ``omega = params["sqrt_omega"] ** 2``. If ``random_time`` is false, all
+    segments have the same square-root duration.
+    """
     n_divisions = num_params if divisions is None else divisions
     if num_params % n_divisions != 0:
         raise ValueError("num_params must be divisible by divisions.")
@@ -106,9 +114,7 @@ def amplitude_penalty(
     omega = params["sqrt_omega"] ** 2
     delta = params["delta"]
 
-    amplitude_omega = (
-        jnp.mean(jnp.maximum(0.0, omega - limits[1]) ** 2) / limits[1]
-    )
+    amplitude_omega = jnp.mean(jnp.maximum(0.0, omega - limits[1]) ** 2) / limits[1]
 
     amplitude_delta = (
         jnp.mean(jnp.maximum(0.0, delta - limits[0]) ** 2) / limits[0]
@@ -116,7 +122,6 @@ def amplitude_penalty(
     )
 
     return amplitude_omega + amplitude_delta
-
 
 
 def pulse_penalties(
@@ -148,6 +153,13 @@ def weighted_pulse_penalty(
 
 @dataclass(frozen=True)
 class RydbergPulses:
+    """Physical pulse bounds and helpers for dimensionless GRAPE parameters.
+
+    The stored bounds are physical values. The ``*_hat`` properties divide
+    frequency-like quantities by ``energy_scale`` and multiply time by
+    ``energy_scale``.
+    """
+
     omega_max: float
     delta_max: float
     time_max: float
@@ -189,13 +201,27 @@ class RydbergPulses:
             frac_max_duration=frac_max_duration,
             frac_amp=frac_amp,
         )
-    
-    def get_real_pulses(self,params):
-        Omega = params['sqrt_omega']**2*self.energy_scale
-        Time = params['sqrt_time']**2/self.energy_scale
-        Delta = params['delta']*self.energy_scale
-        return {'Omega':Omega,'Delta':Delta, 'Time':Time}
-    
+
+    def physical_pulses(self, params: dict[str, Array]) -> dict[str, Array]:
+        """Convert dimensionless parameters to physical pulse values.
+
+        The convention is ``Omega = sqrt_omega**2 * energy_scale``,
+        ``Delta = delta * energy_scale``, and
+        ``Time = sqrt_time**2 / energy_scale``.
+        """
+        return {
+            "Omega": params["sqrt_omega"] ** 2 * self.energy_scale,
+            "Delta": params["delta"] * self.energy_scale,
+            "Time": params["sqrt_time"] ** 2 / self.energy_scale,
+        }
+
+    def get_real_pulses(self, params: dict[str, Array]) -> dict[str, Array]:
+        """Return physical pulse values.
+
+        This compatibility wrapper delegates to :meth:`physical_pulses`.
+        """
+        return self.physical_pulses(params)
+
     def plot(
         self,
         params: dict[str, Array],
@@ -205,7 +231,7 @@ class RydbergPulses:
             params=params,
             energy_scale=self.energy_scale,
         )
-    
+
     def limits(self) -> Array:
         """Return dimensionless limits [Delta_max, Omega_max, Time_max]."""
         return jnp.array(
