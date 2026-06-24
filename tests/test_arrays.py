@@ -1,5 +1,6 @@
 import pytest
 import jax.numpy as jnp
+import matplotlib.pyplot as plt
 
 from quantum_control_grapes import AtomArray2D, TrivialOrbitBasis, ReducedOperators
 
@@ -26,6 +27,15 @@ def test_square_constructor_and_edges_match_existing_lattice_convention():
     assert array.n_sites == 4
     assert jnp.allclose(array.coords, expected)
     assert edges == {(0, 1), (0, 2), (1, 3), (2, 3)}
+
+
+def test_triangular_constructor_returns_expected_shape_and_spacing():
+    spacing = 1.5
+    array = AtomArray2D.triangular(2, 3, spacing=spacing)
+
+    assert array.coords.shape == (6, 2)
+    assert jnp.allclose(array.nn_distance, spacing)
+    assert array.hilbert_space_size == 2**array.n_sites
 
 
 def test_automorphisms_and_trivial_orbit_basis_wrap_existing_functions():
@@ -78,6 +88,16 @@ def test_atom_array_ring_has_correct_nearest_neighbor_distance():
     )
 
     assert jnp.allclose(distances, nn_distance)
+    assert jnp.allclose(array.nn_distance, nn_distance)
+
+
+def test_atom_array_plot_returns_figure_and_axis_without_showing():
+    array = AtomArray2D.square(1, 2)
+
+    fig, ax = array.plot(show=False)
+
+    assert fig is ax.figure
+    plt.close(fig)
 
 
 def test_ring_reduced_hilbert_space_size_is_smaller_than_full_size():

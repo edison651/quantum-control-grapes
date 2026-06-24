@@ -152,6 +152,7 @@ class AtomArray2D:
             orbit_size_by_head=orbit_size_by_head,
             sizes=sizes,
             denom=denom,
+            n_sites=self.n_sites,
         )
 
     def plot(

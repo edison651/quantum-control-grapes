@@ -2,7 +2,7 @@ import jax
 import jax.numpy as jnp
 
 from quantum_control_grapes.dynamics import evolve_state
-from quantum_control_grapes.objectives import entanglement_spectrum, log_infidelity
+from quantum_control_grapes.diagnostics import entanglement_spectrum, log_infidelity
 from quantum_control_grapes.pulses import penalties, random_pulse_params
 
 

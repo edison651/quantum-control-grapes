@@ -1,5 +1,6 @@
 import jax.numpy as jnp
 
+from quantum_control_grapes import AtomArray2D, TrivialOrbitBasis
 from quantum_control_grapes.basis import reduced_to_full_state, schmidt_matrix
 
 
@@ -29,3 +30,28 @@ def test_schmidt_matrix_little_endian_bell_state():
     weights = jnp.linalg.svd(matrix, compute_uv=False) ** 2
 
     assert jnp.allclose(jnp.sort(weights), jnp.array([0.5, 0.5]))
+
+
+def test_two_site_ring_trivial_orbit_basis_public_properties():
+    basis = AtomArray2D.from_coords(
+        jnp.array([[0.0, 0.0], [1.0, 0.0]])
+    ).trivial_orbit_basis()
+
+    assert isinstance(basis, TrivialOrbitBasis)
+    assert basis.n_sites == 2
+    assert basis.full_size == 4
+    assert basis.size == 3
+
+
+def test_trivial_orbit_basis_product_state_entanglement_is_zero():
+    basis = AtomArray2D.from_coords(
+        jnp.array([[0.0, 0.0], [1.0, 0.0]])
+    ).trivial_orbit_basis()
+    reduced_state = jnp.array([[1.0], [0.0], [0.0]], dtype=jnp.complex64)
+
+    spectrum = basis.entanglement_spectrum(reduced_state, a_sites=(0,))
+    entropy = basis.entanglement_entropy(reduced_state, a_sites=(0,))
+
+    assert spectrum.shape == (2,)
+    assert jnp.allclose(jnp.sum(spectrum), 1.0)
+    assert jnp.allclose(entropy, 0.0)

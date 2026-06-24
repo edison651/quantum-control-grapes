@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import jax.numpy as jnp
 from jax import Array
+from collections.abc import Sequence
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,7 @@ class TrivialOrbitBasis:
     orbit_size_by_head: Array
     sizes: Array
     denom: Array
+    n_sites: int
 
     @property
     def size(self) -> int:
@@ -35,6 +37,36 @@ class TrivialOrbitBasis:
             self.heads,
             self.head_of_x,
             self.orbit_size_by_head,
+        )
+
+    def entanglement_entropy(
+        self,
+        reduced_state: Array,
+        a_sites: Sequence[int],
+    ) -> Array:
+        """Return bipartite entanglement entropy from a reduced state."""
+        from quantum_control_grapes.diagnostics import entropy_from_full_state
+
+        full_state = self.project_reduced_to_full(reduced_state.squeeze(-1))
+        return entropy_from_full_state(
+            psi_full=full_state,
+            n_sites=self.n_sites,
+            a_sites=a_sites,
+        )
+
+    def entanglement_spectrum(
+        self,
+        reduced_state: Array,
+        a_sites: Sequence[int],
+    ) -> Array:
+        """Return the bipartite entanglement spectrum from a reduced state."""
+        from quantum_control_grapes.diagnostics import entanglement_spectrum
+
+        full_state = self.project_reduced_to_full(reduced_state.squeeze(-1))
+        return entanglement_spectrum(
+            psi_full=full_state,
+            n_sites=self.n_sites,
+            a_sites=a_sites,
         )
 
 

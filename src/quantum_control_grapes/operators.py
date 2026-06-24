@@ -143,6 +143,8 @@ def variance(operator_matrix: Array, states_t: Array) -> Array:
 class ReducedOperators:
     """Collective operators represented in the trivial orbit basis."""
 
+    basis: TrivialOrbitBasis
+    n_sites: int
     x: Array
     y: Array
     z: Array
@@ -170,6 +172,8 @@ class ReducedOperators:
     ) -> "ReducedOperators":
         """Construct collective operators in a trivial orbit basis."""
         return cls(
+            basis=basis,
+            n_sites=n_sites,
             x=collective_operator(
                 n_sites,
                 "X",
@@ -198,4 +202,44 @@ class ReducedOperators:
                 basis.head_of_x,
                 basis.denom,
             ),
+        )
+
+    def one_site(self, site: int, operator: str) -> Array:
+        """Return a one-site operator represented in the reduced basis.
+
+        Parameters
+        ----------
+        site:
+            Site index.
+        operator:
+            One of ``"I"``, ``"X"``, ``"Y"``, ``"Z"``, or ``"n"``.
+        """
+        basis_states = jnp.arange(1 << self.n_sites, dtype=jnp.uint32)
+        ys, amplitude = single_site_action(basis_states, site, operator)
+
+        return reduce_operator_from_action(
+            self.basis.heads,
+            self.basis.head_of_x,
+            self.basis.denom,
+            ys,
+            amplitude,
+        )
+
+    def two_site(
+        self,
+        site_i: int,
+        operator_i: str,
+        site_j: int,
+        operator_j: str,
+    ) -> Array:
+        """Return a two-site operator represented in the reduced basis."""
+        return two_site_operator(
+            site_i=site_i,
+            operator_i=operator_i,
+            site_j=site_j,
+            operator_j=operator_j,
+            heads=self.basis.heads,
+            head_of_x=self.basis.head_of_x,
+            denom=self.basis.denom,
+            n_sites=self.n_sites,
         )

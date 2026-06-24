@@ -8,7 +8,7 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.linalg import expm
 
-from quantum_control_grapes.objectives import log_infidelity
+from quantum_control_grapes.diagnostics import log_infidelity
 from quantum_control_grapes.operators import expectation_value
 
 

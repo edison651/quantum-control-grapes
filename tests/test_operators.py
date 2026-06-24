@@ -1,5 +1,6 @@
 import jax.numpy as jnp
 
+from quantum_control_grapes import AtomArray2D, ReducedOperators
 from quantum_control_grapes.operators import (
     collective_operator,
     reduce_operator_from_action,
@@ -35,3 +36,37 @@ def test_collective_z_operator_is_hermitian():
     operator = collective_operator(2, "Z", heads, head_of_x, denom)
 
     assert jnp.allclose(operator, operator.conj().T)
+
+
+def test_reduced_operators_from_basis_shapes_and_hermiticity():
+    array = AtomArray2D.ring(n_sites=3)
+    basis = array.trivial_orbit_basis()
+
+    ops = ReducedOperators.from_basis(basis, n_sites=array.n_sites)
+
+    assert ops.dim == basis.size
+    for operator in (ops.x, ops.y, ops.z, ops.number):
+        assert operator.shape == (basis.size, basis.size)
+        assert jnp.allclose(operator, operator.conj().T)
+
+
+def test_reduced_operators_one_site_and_two_site_shapes():
+    array = AtomArray2D.ring(n_sites=3)
+    ops = array.reduced_operators()
+
+    one_site = ops.one_site(0, "X")
+    two_site = ops.two_site(0, "Z", 1, "Z")
+
+    assert one_site.shape == (ops.dim, ops.dim)
+    assert two_site.shape == (ops.dim, ops.dim)
+
+
+def test_reduced_operators_collective_x_and_z_are_site_sums():
+    array = AtomArray2D.ring(n_sites=3)
+    ops = array.reduced_operators()
+
+    x_sum = sum(ops.one_site(site, "X") for site in range(array.n_sites))
+    z_sum = sum(ops.one_site(site, "Z") for site in range(array.n_sites))
+
+    assert jnp.allclose(ops.x, x_sum)
+    assert jnp.allclose(ops.z, z_sum)

@@ -7,11 +7,6 @@ from quantum_control_grapes.operators import two_site_operator
 import jax.numpy as jnp
 from jax import Array
 
-from quantum_control_grapes.operators import (
-    reduce_operator_from_action,
-    two_body_operator_action,
-)
-
 
 def euclidean_distance(coords: Array, site_i: int, site_j: int) -> Array:
     """Return the Euclidean distance between two lattice sites."""
@@ -26,33 +21,85 @@ def nearest_distance_from_site_zero(coords: Array) -> Array:
 
 def rydberg_interaction(
     coords: Array,
-    heads: Array,
-    head_of_x: Array,
-    denom: Array,
-    n_sites: int,
+    operators: ReducedOperators,
 ) -> Array:
     """Return the reduced Rydberg interaction Hamiltonian.
 
     This preserves the original dimensionless convention
-    ``V_ij = (r_min / r_ij) ** 6``.
+
+        V_ij = (r_min / r_ij) ** 6,
+
+    and builds
+
+        H_int = sum_{i<j} V_ij n_i n_j.
     """
     min_distance = nearest_distance_from_site_zero(coords)
-    basis_states = jnp.arange(1 << n_sites, dtype=jnp.uint32)
-    reduced_size = heads.shape[0]
-    interaction = jnp.zeros((reduced_size, reduced_size), dtype=jnp.complex64)
 
-    for site_i in range(n_sites - 1):
-        for site_j in range(site_i + 1, n_sites):
-            ys, amplitude = two_body_operator_action(
-                basis_states, site_i, "n", site_j, "n"
-            )
-            reduced = reduce_operator_from_action(
-                heads, head_of_x, denom, ys, amplitude
-            )
+    interaction = jnp.zeros(
+        (operators.dim, operators.dim),
+        dtype=jnp.complex64,
+    )
+
+    for site_i in range(operators.n_sites - 1):
+        for site_j in range(site_i + 1, operators.n_sites):
             coefficient = (
                 min_distance / euclidean_distance(coords, site_i, site_j)
             ) ** 6.0
-            interaction += coefficient * reduced
+
+            interaction += coefficient * operators.two_site(
+                site_i=site_i,
+                operator_i="n",
+                site_j=site_j,
+                operator_j="n",
+            )
+
+    return interaction
+
+
+def dipolar_xy_interaction(
+    coords: Array,
+    operators: ReducedOperators,
+) -> Array:
+    """Return a reduced dipolar XY interaction Hamiltonian.
+
+    This uses the dimensionless convention
+
+        J_ij = (r_min / r_ij) ** 3,
+
+    and builds
+
+        H_XY = sum_{i<j} J_ij (X_i X_j + Y_i Y_j).
+
+    Here ``X`` and ``Y`` are Pauli operators, following the operator
+    convention used by ``ReducedOperators``.
+    """
+    min_distance = nearest_distance_from_site_zero(coords)
+
+    interaction = jnp.zeros(
+        (operators.dim, operators.dim),
+        dtype=jnp.complex64,
+    )
+
+    for site_i in range(operators.n_sites - 1):
+        for site_j in range(site_i + 1, operators.n_sites):
+            coefficient = (
+                min_distance / euclidean_distance(coords, site_i, site_j)
+            ) ** 3.0
+
+            xx = operators.two_site(
+                site_i=site_i,
+                operator_i="X",
+                site_j=site_j,
+                operator_j="X",
+            )
+            yy = operators.two_site(
+                site_i=site_i,
+                operator_i="Y",
+                site_j=site_j,
+                operator_j="Y",
+            )
+
+            interaction += coefficient * (xx + yy)
 
     return interaction
 
@@ -79,7 +126,6 @@ def driven_rydberg_hamiltonian(
     ``operators.number``.
     """
     return interaction - delta * operators.number + 0.5 * omega * operators.x
-
 
 
 def transverse_field_ising_hamiltonian(
