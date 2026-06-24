@@ -20,16 +20,38 @@ Regularizer = Callable[[Params], Array]
 
 
 
-def edi_optimizer(learning_rate: float, patience: int) -> optax.GradientTransformation:
-    """Create the optimizer used by the original module."""
+def edi_optimizer(
+    optimizer: optax.GradientTransformation,
+    patience: int,
+    factor: float = 0.5,
+    rtol: float = 1e-3,
+    cooldown: int = 10,
+    min_scale: float = 1e-3,
+) -> optax.GradientTransformationExtraArgs:
+    """Add the original reduce-on-plateau schedule to any Optax optimizer.
+
+    Parameters
+    ----------
+    optimizer:
+        Base Optax optimizer, for example ``optax.adam(1e-2)``,
+        ``optax.sgd(1e-2)``, or ``optax.adamw(1e-2)``.
+
+    patience:
+        Number of steps without improvement before reducing the update scale.
+
+    Returns
+    -------
+    optax.GradientTransformationExtraArgs
+        Optimizer that expects ``value=loss`` in ``optimizer.update``.
+    """
     return optax.chain(
-        optax.adam(learning_rate),
+        optax.with_extra_args_support(optimizer),
         optax.contrib.reduce_on_plateau(
             patience=patience,
-            factor=0.5,
-            rtol=1e-3,
-            cooldown=10,
-            min_scale=1e-3,
+            factor=factor,
+            rtol=rtol,
+            cooldown=cooldown,
+            min_scale=min_scale,
         ),
     )
 
@@ -124,7 +146,7 @@ class QuantumOptimizer:
         iterator = range(self.num_steps)
 
         if self.show_progress:
-            iterator = tqdm(iterator, desc="Optimizing", ncols=100)
+            iterator = tqdm(iterator, desc="Optimizing", leave=True)
 
         for _ in iterator:
             (
