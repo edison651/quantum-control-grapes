@@ -5,7 +5,9 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 from jax import Array
-
+from dataclasses import dataclass
+from quantum_control_grapes.plotting import plot_pulses
+import matplotlib.pyplot as plt
 
 def random_pulse_params(
     key: Array,
@@ -60,16 +62,20 @@ def random_pulse_params(
     }
 
 
-@jax.jit
-def penalties(params: dict[str, Array], limits: Array) -> Array:
-    """Return smoothness, duration, and amplitude penalties.
+def smoothness_penalty(
+    params: dict[str, Array],
+    limits: Array,
+) -> Array:
+    """Return the pulse smoothness penalty.
 
-    The formulas preserve the original module's numerical behavior.
+    Preserves the original convention:
+    omega = sqrt_omega**2
+    tau = sqrt_time**2
     """
 
     def first_derivative(values: Array, time: Array) -> Array:
         return jnp.nan_to_num(
-            jnp.mean(((values[1:] - values[:-1]) ** 2 / time[:-1])),
+            jnp.mean((values[1:] - values[:-1]) ** 2 / time[:-1]),
             nan=0.0,
         )
 
@@ -77,13 +83,135 @@ def penalties(params: dict[str, Array], limits: Array) -> Array:
     delta = params["delta"]
     tau = params["sqrt_time"] ** 2
 
-    smoothness = first_derivative(omega / limits[1], tau) + first_derivative(
-        delta / limits[0], tau
+    return first_derivative(omega / limits[1], tau) + first_derivative(
+        delta / limits[0],
+        tau,
     )
-    amplitude_x = jnp.mean(jnp.maximum(0.0, omega - limits[1]) ** 2) / limits[1]
-    amplitude_t = jnp.exp((jnp.sum(tau) / limits[2]) ** 6)
-    amplitude_z = (
+
+
+def duration_penalty(
+    params: dict[str, Array],
+    limits: Array,
+) -> Array:
+    """Return the total-duration penalty."""
+    tau = params["sqrt_time"] ** 2
+    return jnp.exp((jnp.sum(tau) / limits[2]) ** 6)
+
+
+def amplitude_penalty(
+    params: dict[str, Array],
+    limits: Array,
+) -> Array:
+    """Return amplitude-bound penalties for omega and delta."""
+    omega = params["sqrt_omega"] ** 2
+    delta = params["delta"]
+
+    amplitude_omega = (
+        jnp.mean(jnp.maximum(0.0, omega - limits[1]) ** 2) / limits[1]
+    )
+
+    amplitude_delta = (
         jnp.mean(jnp.maximum(0.0, delta - limits[0]) ** 2) / limits[0]
         + jnp.mean(jnp.maximum(0.0, -limits[0] - delta) ** 2) / limits[0]
     )
-    return jnp.array([smoothness, amplitude_t, amplitude_x + amplitude_z])
+
+    return amplitude_omega + amplitude_delta
+
+
+
+def pulse_penalties(
+    params: dict[str, Array],
+    limits: Array,
+) -> Array:
+    """Return the original penalty vector.
+
+    Output convention:
+        [smoothness, duration, amplitude]
+    """
+    return jnp.array(
+        [
+            smoothness_penalty(params, limits),
+            duration_penalty(params, limits),
+            amplitude_penalty(params, limits),
+        ]
+    )
+
+
+def weighted_pulse_penalty(
+    params: dict[str, Array],
+    limits: Array,
+    weights: Array,
+) -> Array:
+    """Return weighted pulse regularization."""
+    return jnp.dot(pulse_penalties(params, limits), weights)
+
+
+@dataclass(frozen=True)
+class RydbergPulses:
+    omega_max: float
+    delta_max: float
+    time_max: float
+    num_segments: int
+    energy_scale: float
+
+    @property
+    def omega_max_hat(self) -> float:
+        """Dimensionless maximum Rabi frequency."""
+        return self.omega_max / self.energy_scale
+
+    @property
+    def delta_max_hat(self) -> float:
+        """Dimensionless maximum detuning."""
+        return self.delta_max / self.energy_scale
+
+    @property
+    def time_max_hat(self) -> float:
+        """Dimensionless maximum duration."""
+        return self.time_max * self.energy_scale
+
+    def random_normalized(
+        self,
+        key: Array,
+        divisions: int | None = None,
+        random_time: bool = False,
+        frac_max_duration: float = 0.6,
+        frac_amp: float = 1.0,
+    ) -> dict[str, Array]:
+        """Generate random dimensionless pulse parameters."""
+        return random_pulse_params(
+            key=key,
+            num_params=self.num_segments,
+            max_omega=self.omega_max_hat,
+            max_delta=self.delta_max_hat,
+            max_duration=self.time_max_hat,
+            divisions=divisions,
+            random_time=random_time,
+            frac_max_duration=frac_max_duration,
+            frac_amp=frac_amp,
+        )
+    
+    def get_real_pulses(self,params):
+        Omega = params['sqrt_omega']**2*self.energy_scale
+        Time = params['sqrt_time']**2/self.energy_scale
+        Delta = params['delta']*self.energy_scale
+        return {'Omega':Omega,'Delta':Delta, 'Time':Time}
+    
+    def plot(
+        self,
+        params: dict[str, Array],
+    ) -> tuple[plt.Figure, plt.Axes]:
+        """Plot dimensionless pulse parameters with physical secondary axes."""
+        return plot_pulses(
+            params=params,
+            energy_scale=self.energy_scale,
+        )
+    
+    def limits(self) -> Array:
+        """Return dimensionless limits [Delta_max, Omega_max, Time_max]."""
+        return jnp.array(
+            [
+                self.delta_max_hat,
+                self.omega_max_hat,
+                self.time_max_hat,
+            ]
+        )

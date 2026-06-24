@@ -7,28 +7,20 @@ import jax.numpy as jnp
 import optax
 from jax import Array
 
-from quantum_control_grapes.dynamics import evolution_log_infidelity
-from quantum_control_grapes.pulses import penalties
+from quantum_control_grapes.dynamics import evolve_state
+from collections.abc import Callable
+from dataclasses import dataclass
+from tqdm.auto import tqdm
+Params = dict[str, Array]
+CostFn = Callable[[Params], Array]
+Regularizer = Callable[[Params], Array]
 
 
-def grape_cost(
-    params: dict[str, Array],
-    target_state: Array,
-    h_interaction: Array,
-    controls: Array,
-    initial_state: Array,
-    limits: Array,
-    penalty_weights: Array,
-) -> tuple[Array, Array]:
-    """Return total GRAPE cost and physical log infidelity."""
-    physical = evolution_log_infidelity(
-        params, h_interaction, controls, initial_state, target_state
-    )
-    pulse_penalty = jnp.dot(penalties(params, limits), penalty_weights)
-    return physical + pulse_penalty, physical
 
 
-def make_optimizer(learning_rate: float, patience: int) -> optax.GradientTransformation:
+
+
+def edi_optimizer(learning_rate: float, patience: int) -> optax.GradientTransformation:
     """Create the optimizer used by the original module."""
     return optax.chain(
         optax.adam(learning_rate),
@@ -42,30 +34,183 @@ def make_optimizer(learning_rate: float, patience: int) -> optax.GradientTransfo
     )
 
 
-def train_step(
-    params: dict[str, Array],
-    opt_state: optax.OptState,
-    target_state: Array,
-    optimizer: optax.GradientTransformation,
-    h_interaction: Array,
-    controls: Array,
-    initial_state: Array,
-    limits: Array,
-    penalty_weights: Array,
-) -> tuple[dict[str, Array], optax.OptState, Array, Array]:
-    """Run one Optax update step."""
-    (value, aux), grad = jax.value_and_grad(
-        lambda current_params: grape_cost(
-            current_params,
-            target_state,
-            h_interaction,
-            controls,
-            initial_state,
-            limits,
-            penalty_weights,
-        ),
-        has_aux=True,
-    )(params)
-    updates, opt_state = optimizer.update(grad, opt_state, params, value=value)
-    params = optax.apply_updates(params, updates)
-    return params, opt_state, value, aux
+def make_train_step(
+    cost_fn: CostFn,
+    optimizer: optax.GradientTransformation
+):
+    @jax.jit
+    def train_step(params, opt_state):
+        (loss, aux), grads = jax.value_and_grad(cost_fn, has_aux=True)(params)
+        updates, opt_state = optimizer.update(grads, opt_state, params, value=loss)
+        params = optax.apply_updates(params, updates)
+        return params, opt_state, loss, aux
+
+    return train_step
+
+@dataclass(frozen=True)
+class OptimizationResult:
+    """Result of a GRAPE optimization run."""
+
+    params: Params
+    losses: Array
+    physical_losses: Array
+    regularization_losses: Array
+    best_params: Params
+    best_loss: Array
+    best_physical_loss: Array
+
+
+@dataclass(frozen=True)
+class QuantumOptimizer:
+    """JAX/Optax optimizer for a GRAPEProblem.
+
+    The optimizer is independent of the physical model. It only minimizes
+    ``problem.cost(params)`` using the chosen Optax optimizer.
+
+    If ``show_progress=True``, a tqdm progress bar displays both the physical
+    cost and the total regularized cost.
+    """
+
+    optimizer: optax.GradientTransformation
+    num_steps: int = 1000
+    show_progress: bool = True
+
+    def make_train_step(self, problem: GRAPEProblem):
+        """Create a jitted training step for a fixed GRAPE problem."""
+        optimizer = self.optimizer
+
+        def loss_with_aux(params: Params):
+            return problem.cost_with_aux(params)
+
+        @jax.jit
+        def train_step(params: Params, opt_state):
+            (loss, (physical_loss, regularization_loss)), grads = jax.value_and_grad(
+                loss_with_aux,
+                has_aux=True,
+            )(params)
+
+            updates, opt_state = optimizer.update(
+                grads,
+                opt_state,
+                params,
+                value=loss,
+            )
+
+            params = optax.apply_updates(params, updates)
+
+            return params, opt_state, loss, physical_loss, regularization_loss
+
+        return train_step
+
+    def run(
+        self,
+        problem: GRAPEProblem,
+        params0: Params,
+    ) -> OptimizationResult:
+        """Run the optimization loop."""
+        train_step = self.make_train_step(problem)
+
+        params = params0
+        opt_state = self.optimizer.init(params)
+
+        losses = []
+        physical_losses = []
+        regularization_losses = []
+
+        best_loss = jnp.inf
+        best_physical_loss = jnp.inf
+        best_params = params0
+
+        iterator = range(self.num_steps)
+
+        if self.show_progress:
+            iterator = tqdm(iterator, desc="Optimizing", ncols=100)
+
+        for _ in iterator:
+            (
+                params,
+                opt_state,
+                loss,
+                physical_loss,
+                regularization_loss,
+            ) = train_step(params, opt_state)
+
+            losses.append(loss)
+            physical_losses.append(physical_loss)
+            regularization_losses.append(regularization_loss)
+
+            if float(loss) < float(best_loss):
+                best_loss = loss
+                best_physical_loss = physical_loss
+                best_params = params
+
+            if self.show_progress:
+                iterator.set_postfix(
+                    {
+                        "phys": f"{float(physical_loss):.4e}",
+                        "reg": f"{float(regularization_loss):.4e}",
+                        "total": f"{float(loss):.4e}",
+                    }
+                )
+
+        return OptimizationResult(
+            params=params,
+            losses=jnp.asarray(losses),
+            physical_losses=jnp.asarray(physical_losses),
+            regularization_losses=jnp.asarray(regularization_losses),
+            best_params=best_params,
+            best_loss=best_loss,
+            best_physical_loss=best_physical_loss,
+        )
+    
+
+@dataclass(frozen=True)
+class GRAPEProblem:
+    """Fixed data defining a GRAPE optimization problem."""
+
+    drift: Array
+    controls: dict[str, Array]
+    initial_state: Array
+    cost_fn: CostFn
+    regularizers: tuple[Regularizer, ...] = ()
+
+    def evolve(self, params: dict[str, Array]) -> Array:
+        return evolve_state(
+            state=self.initial_state,
+            h_interaction=self.drift,
+            controls=self.controls,
+            params=params,
+        )
+
+    def physical_cost(self, params: dict[str, Array]) -> Array:
+        final_state = self.evolve(params)
+        return self.cost_fn(final_state)    
+    
+    def regularization_cost(self, params: Params) -> Array:
+        """Return the total regularization cost."""
+        total = jnp.array(0.0)
+
+        for regularizer in self.regularizers:
+            total = total + regularizer(params)
+
+        return total
+    
+    def cost(self, params: dict[str, Array]) -> Array:
+        return self.physical_cost(params) + self.regularization_cost(params)
+    
+    def cost_with_aux(self, params: Params) -> tuple[Array, tuple[Array, Array]]:
+        """Return total cost and auxiliary cost components.
+
+        Returns
+        -------
+        total_cost:
+            physical_cost + regularization_cost
+
+        aux:
+            (physical_cost, regularization_cost)
+        """
+        physical = self.physical_cost(params)
+        regularization = self.regularization_cost(params)
+        total = physical + regularization
+
+        return total, (physical, regularization)
