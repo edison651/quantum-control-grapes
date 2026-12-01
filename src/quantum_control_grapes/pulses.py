@@ -223,14 +223,10 @@ class RydbergPulses:
         return self.physical_pulses(params)
 
     def plot(
-        self,
-        params: dict[str, Array],
+        self, params: dict[str, Array], ax: plt.Axes | None = None
     ) -> tuple[plt.Figure, plt.Axes]:
         """Plot dimensionless pulse parameters with physical secondary axes."""
-        return plot_pulses(
-            params=params,
-            energy_scale=self.energy_scale,
-        )
+        return plot_pulses(params=params, energy_scale=self.energy_scale, ax=ax)
 
     def limits(self) -> Array:
         """Return dimensionless limits [Delta_max, Omega_max, Time_max]."""

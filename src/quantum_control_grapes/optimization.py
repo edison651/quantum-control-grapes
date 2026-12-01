@@ -145,8 +145,17 @@ class QuantumOptimizer:
 
         if self.show_progress:
             iterator = tqdm(iterator, desc="Optimizing", leave=True)
+        seo = int(params["sqrt_omega"].size * 0.03)
+        tozero = jnp.concatenate(
+            [
+                jnp.arange(0, seo),
+                jnp.arange(params["sqrt_omega"].size - seo, params["sqrt_omega"].size),
+            ]
+        )
+        for j in iterator:
+            if j % 200 == 0:
+                params["sqrt_omega"] = params["sqrt_omega"].at[tozero].set(0.0)
 
-        for _ in iterator:
             (
                 params,
                 opt_state,

@@ -1,7 +1,12 @@
 import jax.numpy as jnp
 
 from quantum_control_grapes import AtomArray2D, TrivialOrbitBasis
-from quantum_control_grapes.basis import reduced_to_full_state, schmidt_matrix
+from quantum_control_grapes.basis import (
+    full_born_probabilities,
+    random_normalized_state,
+    reduced_to_full_state,
+    schmidt_matrix,
+)
 
 
 def test_reduced_to_full_state_preserves_norm_for_swap_orbit_basis():
@@ -55,3 +60,24 @@ def test_trivial_orbit_basis_product_state_entanglement_is_zero():
     assert spectrum.shape == (2,)
     assert jnp.allclose(jnp.sum(spectrum), 1.0)
     assert jnp.allclose(entropy, 0.0)
+
+
+def test_full_born_probabilities_match_pure_state_and_normalize():
+    import jax
+
+    basis = AtomArray2D.ring(n_sites=5, nn_distance=1.0).trivial_orbit_basis()
+    psi = random_normalized_state(jax.random.PRNGKey(0), basis.size)
+    rho = jnp.outer(psi, psi.conj())
+
+    probabilities = full_born_probabilities(basis, rho)
+    expected = jnp.abs(basis.project_reduced_to_full(psi)) ** 2
+
+    assert probabilities.shape == (basis.full_size,)
+    assert jnp.allclose(probabilities, expected, atol=1e-6)
+    assert jnp.allclose(jnp.sum(probabilities), 1.0, atol=1e-6)
+
+    # Batch dimensions are kept; the maximally mixed state is normalized too.
+    mixed = jnp.eye(basis.size, dtype=rho.dtype) / basis.size
+    batch = full_born_probabilities(basis, jnp.stack([rho, mixed]))
+    assert batch.shape == (2, basis.full_size)
+    assert jnp.allclose(jnp.sum(batch, axis=-1), 1.0, atol=1e-6)

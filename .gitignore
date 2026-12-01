@@ -5,3 +5,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .ipynb_checkpoints/
+# Generated data
+examples/data/
+examples/figures/
+examples/*.pdf
+examples/*.png
+examples/*.npz
+examples/*.csv

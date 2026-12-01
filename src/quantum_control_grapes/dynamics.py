@@ -96,6 +96,87 @@ def evolve_state_with_observables(
     return jax.lax.fori_loop(0, n_steps, loop_body, (initial_state, history))
 
 
+def lindblad_evolve_state(
+    params: dict[str, Array],
+    h_interaction: Array,
+    controls: Array,
+    jump_ops: list[Array],
+    initial_state: Array,
+    method: dq.method.Method | None = None,
+) -> Array:
+    """Evolve a state under piecewise-constant controls with the Lindblad equation.
+
+    This is the open-system counterpart of :func:`evolve_state` and uses the
+    same parameter and Hamiltonian conventions:
+
+        H(t) = H_int - delta_k * controls[1] + 0.5 * omega_k * controls[0]
+
+    on segment ``k``, with ``delta = params["delta"]``,
+    ``omega = params["sqrt_omega"] ** 2`` and segment durations
+    ``tau = params["sqrt_time"] ** 2``. The density matrix obeys
+
+        d rho / dt = -i [H(t), rho] + sum_k D[L_k] rho,
+
+    integrated with Dynamiqs ``mesolve``.
+
+    Units follow :func:`evolve_state`: everything is dimensionless, with
+    frequencies divided by ``energy_scale`` and times multiplied by it. A
+    physical rate ``gamma`` (same units as ``energy_scale``) therefore enters
+    a jump operator as ``sqrt(gamma / energy_scale) * L``.
+
+    The function is JAX-traceable and can be used with ``jax.vmap`` and
+    ``jax.jit`` (``jump_ops`` and ``method`` are static).
+
+    Parameters
+    ----------
+    params:
+        Pulse parameters with keys ``"delta"``, ``"sqrt_omega"`` and
+        ``"sqrt_time"``, each of shape ``(n_segments,)``.
+    h_interaction:
+        Time-independent (drift) Hamiltonian with shape ``(dim, dim)``.
+    controls:
+        Control operators ``[X_control, N_control]`` with shape ``(2, dim, dim)``.
+    jump_ops:
+        List of jump operators, each with shape ``(dim, dim)``. An empty list
+        gives unitary evolution.
+    initial_state:
+        Initial ket with shape ``(dim,)`` or ``(dim, 1)``, or density matrix
+        with shape ``(dim, dim)``.
+    method:
+        Dynamiqs integration method. Defaults to ``dq.method.Tsit5()``.
+
+    Returns
+    -------
+    rho_final:
+        Final density matrix with shape ``(dim, dim)``.
+    """
+    delta = params["delta"]
+    omega = params["sqrt_omega"] ** 2
+    tau = params["sqrt_time"] ** 2
+
+    segment_edges = jnp.concatenate([jnp.zeros((1,), dtype=tau.dtype), jnp.cumsum(tau)])
+    hamiltonian = (
+        h_interaction
+        - dq.pwc(segment_edges, delta, controls[1])
+        + dq.pwc(segment_edges, 0.5 * omega, controls[0])
+    )
+
+    if initial_state.ndim == 1:
+        initial_state = initial_state[:, None]
+    if initial_state.shape[-1] == 1:
+        initial_state = initial_state @ initial_state.conj().T
+
+    result = dq.mesolve(
+        hamiltonian,
+        list(jump_ops),
+        initial_state,
+        jnp.stack([segment_edges[0], segment_edges[-1]]),
+        method=dq.method.Tsit5() if method is None else method,
+        options=dq.Options(progress_meter=False, save_states=False),
+    )
+    return result.final_state.to_jax()
+
+
 def solve_with_dynamiqs(
     params: dict[str, Array],
     controls: tuple[Array, Array] | list[Array],

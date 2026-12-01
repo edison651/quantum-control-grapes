@@ -88,6 +88,45 @@ def reduced_to_full_state(
     return reduced_state[reduced_indices] / jnp.sqrt(orbit_sizes)
 
 
+def full_born_probabilities(basis: TrivialOrbitBasis, rho: Array) -> Array:
+    """Return computational-basis Born probabilities from a reduced density matrix.
+
+    A trivial-sector orbit state is the uniform superposition over its orbit,
+    so for a density matrix supported on that sector
+
+        p(x) = rho_red[a(x), a(x)] / |O_a(x)|,
+
+    where ``a(x)`` is the orbit of bitstring ``x`` and ``|O_a(x)|`` its size.
+    The result is only valid for states in the trivial symmetry sector.
+
+    Parameters
+    ----------
+    basis:
+        Trivial orbit basis in which ``rho`` is written.
+    rho:
+        Reduced density matrix with shape ``(..., basis.size, basis.size)``.
+        Leading batch dimensions (e.g. pulses or times) are kept.
+
+    Returns
+    -------
+    probabilities:
+        Real array with shape ``(..., 2**n_sites)``. Entry ``x`` is the
+        probability of bitstring ``x`` (site ``i`` = bit ``i``). The real
+        dtype matching ``rho`` is preserved.
+    """
+    head_to_index = -jnp.ones((basis.full_size,), dtype=jnp.int32)
+    head_to_index = head_to_index.at[basis.heads].set(
+        jnp.arange(basis.size, dtype=jnp.int32)
+    )
+
+    reduced_index = head_to_index[basis.head_of_x]
+    reduced_probabilities = jnp.real(jnp.diagonal(rho, axis1=-2, axis2=-1))
+    orbit_size = basis.orbit_size_by_head[basis.head_of_x].astype(
+        reduced_probabilities.dtype
+    )
+    return reduced_probabilities[..., reduced_index] / orbit_size
+
+
 def schmidt_matrix(psi_full: Array, n_sites: int, a_sites: tuple[int, ...]) -> Array:
     """Return the Schmidt matrix for a selected subsystem.
 
